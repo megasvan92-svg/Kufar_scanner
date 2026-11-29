@@ -64,7 +64,7 @@ def get_price(ad):
 
 
 def ask_gemini(contents):
-    models = ["gemini-3.8-flash-lite", "gemini-2.5-flash-lite"]
+    models = ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3.6-flash"]
     for m in models:
         try:
             res = client.models.generate_content(model=m, contents=contents)
@@ -72,7 +72,7 @@ def ask_gemini(contents):
         except Exception as e:
             err = str(e)
             print(f"Gemini err ({m}): {err[:120]}", flush=True)
-            if "503" in err or "UNAVAILABLE" in err:
+            if any(code in err for code in ["503", "404", "429", "UNAVAILABLE", "NOT_FOUND", "RESOURCE_EXHAUSTED"]):
                 time.sleep(2)
                 continue
             break
