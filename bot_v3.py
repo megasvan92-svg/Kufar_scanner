@@ -30,7 +30,41 @@ PROMPT = """Ты опытный антиквар и оценщик техник�
 В чем ценность: [редкость или драгметаллы]
 Если не подходит — ответь одним словом: МУСОР"""
 
-client = genai.Client(api_key=GEMINI_KEY, http_options={"timeout": 20000})
+# Используем v1beta, так как все бесплатные Flash и Flash-Lite модели доступны там
+client = genai.Client(
+    api_key=GEMINI_KEY,
+    http_options={"api_version": "v1beta", "timeout": 20000}
+)
+
+
+def get_working_models():
+    """Автоматически получает список доступных текстово-визуальных моделей для ключа."""
+    lite_models = []
+    flash_models = []
+    exclude = ("tts", "audio", "live", "image", "video", "embed", "thinking", "transcribe")
+
+    try:
+        for m in client.models.list():
+            name = m.name.replace("models/", "")
+            actions = getattr(m, "supported_actions", []) or []
+            if "generateContent" not in actions:
+                continue
+            if any(x in name.lower() for x in exclude):
+                continue
+            if "flash-lite" in name.lower():
+                lite_models.append(name)
+            elif "flash" in name.lower():
+                flash_models.append(name)
+    except Exception as e:
+        print("List models err:", e, flush=True)
+
+    # Сначала ставим Lite-модели (у них самый большой бесплатный лимит), затем обычные Flash
+    candidates = sorted(lite_models, reverse=True) + sorted(flash_models, reverse=True)
+    if not candidates:
+        candidates = ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3.6-flash"]
+
+    print("Available models:", candidates, flush=True)
+    return candidates
 
 
 def send_tg(text, photo=None):
@@ -63,28 +97,30 @@ def get_price(ad):
         return "Договорная"
 
 
-def ask_gemini(contents):
-    models = ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3.6-flash"]
-    for m in models:
+def ask_gemini(contents, models):
+    for m in list(models):
         try:
             res = client.models.generate_content(model=m, contents=contents)
             return (res.text or "").strip()
         except Exception as e:
             err = str(e)
             print(f"Gemini err ({m}): {err[:120]}", flush=True)
-            if any(code in err for code in ["503", "404", "429", "UNAVAILABLE", "NOT_FOUND", "RESOURCE_EXHAUSTED"]):
-                time.sleep(2)
-                continue
-            break
+            # Если модели нет или исчерпан суточный лимит (429), убираем её из списка на этот запуск
+            if "404" in err or "NOT_FOUND" in err or "429" in err or "RESOURCE_EXHAUSTED" in err:
+                models.remove(m)
+            time.sleep(1)
     return None
 
 
 def main():
+    models = get_working_models()
     seen = set(json.load(open("seen_ads.json"))) if os.path.exists("seen_ads.json") else set()
     first = len(seen) < 50
     checked = 0
 
     for u in URLS:
+        if checked >= 10 or not models:
+            break
         try:
             resp = requests.get(u, headers=HEADERS, timeout=10).json()
             ads = resp.get("ads", [])
@@ -103,14 +139,14 @@ def main():
             if first:
                 continue
 
-            if checked >= 10:
+            if checked >= 10 or not models:
                 break
 
             title = ad.get("subject", "Без названия")
             price = get_price(ad)
             link = ad.get("ad_link", "")
-            images = ad.get("images", [])
-            photo_url = IMG_BASE + images[0]["path"] if images else None
+            images = ad.get("images") or []
+            photo_url = IMG_BASE + images[0]["path"] if images and isinstance(images[0], dict) and "path" in images[0] else None
 
             contents = [f"{PROMPT}\n\nЗаголовок: {title}\nЦена: {price}"]
 
@@ -123,11 +159,11 @@ def main():
                 except Exception as e:
                     print("Img err:", e, flush=True)
 
-            answer = ask_gemini(contents)
+            answer = ask_gemini(contents, models)
             checked += 1
 
             if answer:
-                print(f"Ad {ad_id} -> {answer[:35]}", flush=True)
+                print(f"Ad {ad_id} -> {answer[:40]}", flush=True)
                 if "МУСОР" not in answer.upper() and "ЦЕННАЯ НАХОДКА" in answer.upper():
                     msg = f"{answer}\n\n🔗 Ссылка: {link}"
                     send_tg(msg, photo=photo_url)
