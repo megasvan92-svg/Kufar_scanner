@@ -16,7 +16,6 @@ URLS = [
     BASE + "lang=ru&query=%D0%A1%D0%A1%D0%A1%D0%A0&size=30&sort=lst.d"
 ]
 
-
 PROMPT = """Ты опытный антиквар и оценщик техники СССР в Минске. Найди предметы с коллекционной ценностью или содержанием драгметаллов (серебро, золото, позолота, палладий, платина) дешевле рынка РБ (от 50 BYN и выше) или по цене Договорная. Отсеивай ширпотреб и копии.
 Если лот ценный, ответь по шаблону:
 🏺 ЦЕННАЯ НАХОДКА!
@@ -52,7 +51,16 @@ def main():
             aid = ad["ad_id"]
             if aid in seen: continue
             seen.add(aid)
-                        for img in ad["images"][:3]:
+            if first or not ad.get("images"): continue
+
+            title = ad.get("subject", "")
+            raw_p = ad.get("price_byn", 0)
+            price = f"{int(raw_p) / 100} BYN" if raw_p and int(raw_p) > 0 else "Договорная"
+            body = next((p.get("v", "") for p in ad.get("ad_parameters", []) if p.get("p") == "body"), "")
+
+            parts = [f"Заголовок: {title}\nЦена: {price}\nОписание: {body}\n\n{PROMPT}"]
+            first_img = None
+            for img in ad["images"][:3]:
                 if img.get("path"):
                     i_url = "https://rms." + "kufar.by/v1/gallery/" + img["path"]
                     if not first_img: first_img = i_url
@@ -67,17 +75,6 @@ def main():
                 if "ЦЕННАЯ НАХОДКА" in ans.upper():
                     item_link = "https://www." + f"kufar.by/item/{aid}"
                     send_tg(f"{ans}\n\n🔗 {item_link}", first_img)
-                time.sleep(4.5)
-            except Exception as e:
-                print("Gemini err:", e)
-                time.sleep(5)
-
-
-            try:
-                ans = client.models.generate_content(model="gemini-2.5-flash", contents=parts).text.strip()
-                print(aid, title[:25], "->", ans[:30])
-                if "ЦЕННАЯ НАХОДКА" in ans.upper():
-                    send_tg(f"{ans}\n\n🔗 https://kufar.by{aid}", first_img)
                 time.sleep(4.5)
             except Exception as e:
                 print("Gemini err:", e)
