@@ -70,7 +70,8 @@ def main():
                     except: pass
 
             try:
-                ans = client.models.generate_content(model="gemini-2.5-flash", contents=parts).text.strip()
+                ans = client.models.generate_content(model="gemini-3.8-flash", contents=parts).text.strip()
+
                 print(aid, title[:25], "->", ans[:30])
                 if "ЦЕННАЯ НАХОДКА" in ans.upper():
                     item_link = "https://www." + f"kufar.by/item/{aid}"
