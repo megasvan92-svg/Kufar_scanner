@@ -9,11 +9,11 @@ TG_CHAT = os.environ["TELEGRAM_CHAT_ID"]
 HEADERS = {"User-Agent": "Mozilla/5.0", "Accept": "application/json"}
 BASE = "https://api." + "kufar.by/search-api/v2/search/rendered-paginated?"
 URLS = [
-    BASE + "cat=12010&lang=ru&size=30&sort=lst.d",
-    BASE + "cat=5040&lang=ru&size=30&sort=lst.d",
-    BASE + "cat=5060&lang=ru&size=30&sort=lst.d",
-    BASE + "cat=11060&lang=ru&size=30&sort=lst.d",
-    BASE + "lang=ru&query=%D0%A1%D0%A1%D0%A1%D0%A0&size=30&sort=lst.d"
+    BASE + "cat=12010&lang=ru&size=15&sort=lst.d",
+    BASE + "cat=5040&lang=ru&size=15&sort=lst.d",
+    BASE + "cat=5060&lang=ru&size=15&sort=lst.d",
+    BASE + "cat=11060&lang=ru&size=15&sort=lst.d",
+    BASE + "lang=ru&query=%D0%A1%D0%A1%D0%A1%D0%A0&size=15&sort=lst.d"
 ]
 
 PROMPT = """Ты опытный антиквар и оценщик техники СССР в Минске. Найди предметы с коллекционной ценностью или содержанием драгметаллов (серебро, золото, позолота, палладий, платина) дешевле рынка РБ (от 50 BYN и выше) или по цене Договорная. Отсеивай ширпотреб и копии.
