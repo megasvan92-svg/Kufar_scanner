@@ -11,7 +11,8 @@ TG_CHAT = os.environ["TELEGRAM_CHAT_ID"]
 
 HEADERS = {"User-Agent": "Mozilla/5.0", "Accept": "application/json"}
 BASE = "https://api." + "kufar.by/search-api/v2/search/rendered-paginated?"
-IMG_BASE = "https://rms." + "kufar.by/v1/list_thumbs_2x/"
+AD_DETAIL_BASE = "https://api." + "kufar.by/search-api/v2/item/"
+IMG_BASE = "https://rms." + "kufar.by/v1/gallery/"
 
 URLS = [
     BASE + "cat=12010&lang=ru&size=15&sort=lst.d",
@@ -21,24 +22,34 @@ URLS = [
     BASE + "lang=ru&query=%D0%A1%D0%A1%D0%A1%D0%A0&size=15&sort=lst.d"
 ]
 
-PROMPT = """Ты опытный антиквар и оценщик техники СССР в Минске. Найди предметы с коллекционной ценностью или содержанием драгметаллов (серебро, золото, позолота, палладий, платина) дешевле рынка РБ (от 50 BYN и выше) или по цене Договорная. Отсеивай ширпотреб и копии.
-Если лот ценный, ответь по шаблону:
-🏺 ЦЕННАЯ НАХОДКА!
-Что это: [название, модель, металл/проба]
-Цена продавца: [цена]
-Реальный рынок РБ: [диапазон]
-В чем ценность: [редкость или драгметаллы]
-Если не подходит — ответь одним словом: МУСОР"""
+# Явный современный ширпотреб, на который не стоит тратить лимит нейросети
+STOP_WORDS = (
+    "чехол", "защитное стекло", "кабель", "зарядное", "наушники", "airpods",
+    "ремешок для", "браслет для фитнес", "mi band", "apple watch", "батарейка",
+    "коробка от", "пустая коробка", "инструкция от", "сломан на запчасти"
+)
 
-# Используем v1beta, так как все бесплатные Flash и Flash-Lite модели доступны там
+PROMPT = """Ты опытный антиквар, нумизмат и оценщик техники СССР в Минске.
+Проанализируй заголовок, описание, город и все приложенные фото объявления.
+Найди предметы с реальной коллекционной ценностью или содержанием драгметаллов (серебро, золото, позолота Au/Au10/Au20, палладий, платина, радиодетали СССР с КМ/золотом) по цене ниже рынка РБ (от 50 BYN и выше) или по цене Договорная.
+Жестко отсеивай современный ширпотреб, новоделы, китайские копии, обычную посуду и массовые дешевые вещи.
+
+Если лот действительно ценный, ответь строго по шаблону:
+🏺 ЦЕННАЯ НАХОДКА!
+Что это: [точное название, модель, год, металл/проба или детали]
+Цена продавца: [цена]
+Реальный рынок РБ: [реальный диапазон цен в BYN]
+В чем ценность: [редкость, тираж или содержание драгметаллов]
+
+Если лот не представляет ценности — ответь одним словом: МУСОР"""
+
 client = genai.Client(
     api_key=GEMINI_KEY,
-    http_options={"api_version": "v1beta", "timeout": 20000}
+    http_options={"api_version": "v1beta", "timeout": 25000}
 )
 
 
 def get_working_models():
-    """Автоматически получает список доступных текстово-визуальных моделей для ключа."""
     lite_models = []
     flash_models = []
     exclude = ("tts", "audio", "live", "image", "video", "embed", "thinking", "transcribe")
@@ -58,10 +69,9 @@ def get_working_models():
     except Exception as e:
         print("List models err:", e, flush=True)
 
-    # Сначала ставим Lite-модели (у них самый большой бесплатный лимит), затем обычные Flash
     candidates = sorted(lite_models, reverse=True) + sorted(flash_models, reverse=True)
     if not candidates:
-        candidates = ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3.6-flash"]
+        candidates = ["gemini-2.5-flash-lite", "gemini-2.5-flash"]
 
     print("Available models:", candidates, flush=True)
     return candidates
@@ -74,13 +84,20 @@ def send_tg(text, photo=None):
             r = requests.post(
                 base + "/sendPhoto",
                 data={"chat_id": TG_CHAT, "photo": photo, "caption": text[:1024]},
-                timeout=10
+                timeout=12
             )
+            # Если Telegram не принял картинку по URL, отправляем текстом
+            if r.status_code != 200:
+                r = requests.post(
+                    base + "/sendMessage",
+                    data={"chat_id": TG_CHAT, "text": text[:4096]},
+                    timeout=12
+                )
         else:
             r = requests.post(
                 base + "/sendMessage",
-                data={"chat_id": TG_CHAT, "text": text},
-                timeout=10
+                data={"chat_id": TG_CHAT, "text": text[:4096]},
+                timeout=12
             )
         print("TG:", r.status_code, flush=True)
     except Exception as e:
@@ -97,6 +114,32 @@ def get_price(ad):
         return "Договорная"
 
 
+def get_city(ad):
+    for param in ad.get("ad_parameters", []):
+        if param.get("p") in ("area", "region"):
+            val = param.get("vl")
+            if isinstance(val, list) and val:
+                return val
+            if isinstance(val, str):
+                return val
+    return "РБ"
+
+
+def fetch_ad_description(ad_id):
+    """Подгружает полное описание объявления из карточки товара."""
+    try:
+        url = f"{AD_DETAIL_BASE}{ad_id}/rendered?lang=ru"
+        r = requests.get(url, headers=HEADERS, timeout=8)
+        if r.status_code == 200:
+            data = r.json()
+            result = data.get("result", {})
+            body = result.get("body", "") or ""
+            return body.strip()[:1200]
+    except Exception as e:
+        print(f"Desc err ({ad_id}):", e, flush=True)
+    return ""
+
+
 def ask_gemini(contents, models):
     for m in list(models):
         try:
@@ -105,7 +148,6 @@ def ask_gemini(contents, models):
         except Exception as e:
             err = str(e)
             print(f"Gemini err ({m}): {err[:120]}", flush=True)
-            # Если модели нет или исчерпан суточный лимит (429), убираем её из списка на этот запуск
             if "404" in err or "NOT_FOUND" in err or "429" in err or "RESOURCE_EXHAUSTED" in err:
                 models.remove(m)
             time.sleep(1)
@@ -134,25 +176,41 @@ def main():
             if not ad_id or ad_id in seen:
                 continue
 
-            seen.add(ad_id)
-
             if first:
+                seen.add(ad_id)
                 continue
 
             if checked >= 10 or not models:
                 break
 
             title = ad.get("subject", "Без названия")
+            if any(w in title.lower() for w in STOP_WORDS):
+                seen.add(ad_id)
+                continue
+
             price = get_price(ad)
-            link = ad.get("ad_link", "")
+            city = get_city(ad)
+            link = ad.get("ad_link", f"https://kufar.by{ad_id}")
+            description = fetch_ad_description(ad_id)
+
             images = ad.get("images") or []
-            photo_url = IMG_BASE + images[0]["path"] if images and isinstance(images[0], dict) and "path" in images[0] else None
+            photo_urls = []
+            for img in images[:3]:
+                if isinstance(img, dict) and "path" in img:
+                    photo_urls.append(IMG_BASE + img["path"])
 
-            contents = [f"{PROMPT}\n\nЗаголовок: {title}\nЦена: {price}"]
+            ad_text = (
+                f"{PROMPT}\n\n"
+                f"Заголовок: {title}\n"
+                f"Цена: {price}\n"
+                f"Город: {city}\n"
+                f"Описание продавца: {description if description else 'Нет описания'}"
+            )
+            contents = [ad_text]
 
-            if photo_url:
+            for p_url in photo_urls:
                 try:
-                    img_data = requests.get(photo_url, timeout=8).content
+                    img_data = requests.get(p_url, timeout=8).content
                     contents.append(
                         types.Part.from_bytes(data=img_data, mime_type="image/jpeg")
                     )
@@ -160,18 +218,22 @@ def main():
                     print("Img err:", e, flush=True)
 
             answer = ask_gemini(contents, models)
-            checked += 1
 
+            # Запоминаем объявление как просмотренное только если нейросеть реально дала ответ
             if answer:
-                print(f"Ad {ad_id} -> {answer[:40]}", flush=True)
+                seen.add(ad_id)
+                checked += 1
+                print(f"Ad {ad_id} ({title[:25]}) -> {answer[:35]}", flush=True)
+
                 if "МУСОР" not in answer.upper() and "ЦЕННАЯ НАХОДКА" in answer.upper():
-                    msg = f"{answer}\n\n🔗 Ссылка: {link}"
-                    send_tg(msg, photo=photo_url)
+                    msg = f"{answer}\n📍 Город: {city}\n🔗 Ссылка: {link}"
+                    first_photo = photo_urls if photo_urls else None
+                    send_tg(msg, photo=first_photo)
 
             time.sleep(2)
 
     with open("seen_ads.json", "w", encoding="utf-8") as f:
-        json.dump(list(seen)[-2000:], f)
+        json.dump(list(seen)[-2500:], f, ensure_ascii=False)
 
 
 if __name__ == "__main__":
