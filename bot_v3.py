@@ -52,24 +52,26 @@ def main():
             aid = ad["ad_id"]
             if aid in seen: continue
             seen.add(aid)
-            if first or not ad.get("images"): continue
-
-            title = ad.get("subject", "")
-            raw_p = ad.get("price_byn", 0)
-            price = f"{int(raw_p) / 100} BYN" if raw_p and int(raw_p) > 0 else "Договорная"
-
-            body = next((p.get("v", "") for p in ad.get("ad_parameters", []) if p.get("p") == "body"), "")
-            
-            parts = [f"Заголовок: {title}\nЦена: {price}\nОписание: {body}\n\n{PROMPT}"]
-            first_img = None
-            for img in ad["images"][:3]:
+                        for img in ad["images"][:3]:
                 if img.get("path"):
-                    i_url = "https://kufar.by" + img["path"]
+                    i_url = "https://rms." + "kufar.by/v1/gallery/" + img["path"]
                     if not first_img: first_img = i_url
                     try:
                         b = requests.get(i_url, headers=HEADERS, timeout=15).content
                         parts.append(types.Part.from_bytes(data=b, mime_type="image/jpeg"))
                     except: pass
+
+            try:
+                ans = client.models.generate_content(model="gemini-2.5-flash", contents=parts).text.strip()
+                print(aid, title[:25], "->", ans[:30])
+                if "ЦЕННАЯ НАХОДКА" in ans.upper():
+                    item_link = "https://www." + f"kufar.by/item/{aid}"
+                    send_tg(f"{ans}\n\n🔗 {item_link}", first_img)
+                time.sleep(4.5)
+            except Exception as e:
+                print("Gemini err:", e)
+                time.sleep(5)
+
 
             try:
                 ans = client.models.generate_content(model="gemini-2.5-flash", contents=parts).text.strip()
