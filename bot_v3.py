@@ -56,7 +56,8 @@ def main():
 
             title = ad.get("subject", "")
             raw_p = ad.get("price_byn", 0)
-            price = f"{raw_p / 100} BYN" if raw_p else "Договорная"
+            price = f"{int(raw_p) / 100} BYN" if raw_p and int(raw_p) > 0 else "Договорная"
+
             body = next((p.get("v", "") for p in ad.get("ad_parameters", []) if p.get("p") == "body"), "")
             
             parts = [f"Заголовок: {title}\nЦена: {price}\nОписание: {body}\n\n{PROMPT}"]
