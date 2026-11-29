@@ -8,11 +8,11 @@ TG_CHAT = os.environ["TELEGRAM_CHAT_ID"]
 
 HEADERS = {"User-Agent": "Mozilla/5.0", "Accept": "application/json"}
 URLS = [
-    "https://kufar.by",
-    "https://kufar.by",
-    "https://kufar.by",
-    "https://kufar.by",
-    "https://kufar.by"
+    "https://api.kufar.by",
+    "https://api.kufar.by",
+    "https://api.kufar.by",
+    "https://api.kufar.by",
+    "https://api.kufar.by"
 ]
 
 PROMPT = """Ты опытный антиквар и оценщик техники СССР в Минске. Найди предметы с коллекционной ценностью или содержанием драгметаллов (серебро, золото, позолота, палладий, платина) дешевле рынка РБ (от 50 BYN и выше) или по цене Договорная. Отсеивай ширпотреб и копии.
@@ -27,7 +27,7 @@ PROMPT = """Ты опытный антиквар и оценщик техник�
 client = genai.Client(api_key=GEMINI_KEY)
 
 def send_tg(text, photo=None):
-    base = "https://telegram.org" + TG_TOKEN
+    base = "https://api.telegram.org/bot" + TG_TOKEN
     if photo:
         r = requests.post(base + "/sendPhoto", data={"chat_id": TG_CHAT, "photo": photo, "caption": text[:1024]}, timeout=15)
     else:
