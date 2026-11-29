@@ -14,8 +14,6 @@ HEADERS = {
     "Accept": "application/json"
 }
 
-# Рабочие ссылки на внутреннее API поиска Куфара (сортировка: сначала новые)
-# Чтобы искать только по Минску, добавьте "&rgn=7" в конец каждой ссылки
 URLS_TO_CHECK = [
     "https://kufar.by",
     "https://kufar.by",
@@ -73,7 +71,8 @@ def send_telegram(text, photo_url=None):
         else:
             url = f"https://telegram.org{TELEGRAM_TOKEN}/sendMessage"
             data = {"chat_id": TELEGRAM_CHAT_ID, "text": text}
-        requests.post(url, data=data, timeout=15)
+        r = requests.post(url, data=data, timeout=15)
+        print("Статус Telegram:", r.status_code, r.text[:100])
     except Exception as e:
         print("Ошибка отправки в Telegram:", e)
 
@@ -85,6 +84,7 @@ def run_scan():
         try:
             resp = requests.get(kufar_url, headers=HEADERS, timeout=15).json()
             ads = resp.get("ads", [])
+            print(f"Загружено объявлений: {len(ads)}")
         except Exception as e:
             print("Ошибка загрузки Куфара:", e)
             continue
