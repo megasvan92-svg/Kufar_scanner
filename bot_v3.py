@@ -13,21 +13,28 @@ BASE = "https://api." + "kufar.by/search-api/v2/search/rendered-paginated?"
 AD_DETAIL = "https://api." + "kufar.by/search-api/v2/item/"
 IMG_BASE = "https://rms." + "kufar.by/v1/gallery/"
 
-MAX_PRICE_BYN, MAX_CHECKS, SEEN_LIMIT, SEEN_FILE = 500.0, 35, 15000, "seen_ads.json"
+MAX_PRICE_BYN, MAX_CHECKS, SEEN_LIMIT, SEEN_FILE = 500.0, 20, 15000, "seen_ads.json"
 
-FREE_STOP = (
-    "щенок", "щенков", "котенок", "котёнок", "котят", "кошка", "кошку", "кота", "котов",
-    "собака", "собаку", "в добрые руки", "в хорошие руки", "пристраивается", "ищет дом",
-    "питомник", "хорек", "хорёк", "шиншилл", "кролик", "морская свинка", "попугай", "животных",
-    "одежд", "куртк", "пуховик", "пальто", "шуб", "джинс", "брюк", "кофт", "свитер",
-    "плать", "костюм", "комбинезон", "обув", "ботинк", "сапог", "кроссовк", "туфл",
-    "коляск", "автокресл", "автолюльк", "кроватк", "манеж", "стульчик для кормления",
-    "автозапчаст", "запчасти на авто", "бампер", "крыло ", "фара ", "фары", "капот",
-    "радиатор", "генератор", "стартер", "кпп", "акпп", "покрышк", "резина ", "шины", "диски литые",
-    "стройматериал", "плитк", "кафел", "керамогранит", "цемент", "штукатурк", "шпатлевк",
-    "кирпич", "газосиликат", "гипсокартон", "линолеум", "ламинат", "обои", "краск",
-    "утеплител", "минват", "пеноплекс", "доск", "брус", "фанер", "осб", "osb",
-    "дверь ", "окно пвх", "стеклопакет", "раковин", "унитаз", "ванн", "смесител",
+FREE_BAD = (
+    "щенок", "щенков", "щенк", "котенок", "котёнок", "котят", "кошка", "кошку", "кошки",
+    "кота", "котов", "собака", "собаку", "собак", "в добрые руки", "в хорошие руки",
+    "пристраивается", "ищет дом", "питомник", "хорек", "хорёк", "хорьк", "шиншилл",
+    "кролик", "морская свинка", "морских свинок", "хомяк", "попугай", "черепах",
+    "рыбок", "животн", "питом",
+    "вещ", "одежд", "куртк", "пуховик", "пальто", "шуб", "дубленк", "джинс", "брюк",
+    "штан", "кофт", "свитер", "джемпер", "рубашк", "футболк", "плать", "юбк", "костюм",
+    "комбинезон", "шапк", "обув", "ботинк", "сапог", "кроссовк", "туфл", "кеды",
+    "коляск", "автокресл", "автолюльк", "люльк", "кроватк", "манеж", "ходунк",
+    "стульчик для кормления",
+    "автозапчаст", "запчасти на авто", "запчасти для авто", "бампер", "крыло ",
+    "фара ", "фары", "капот", "радиатор", "генератор", "стартер", "кпп", "акпп",
+    "покрышк", "резина ", "шины", "диски литые", "штамповк",
+    "стройматериал", "строительный материал", "плитк", "кафел", "керамогранит",
+    "цемент", "штукатурк", "шпатлевк", "шпаклевк", "кирпич", "газосиликат",
+    "гипсокартон", "линолеум", "ламинат", "паркет", "обои", "краск", "эмаль",
+    "утеплител", "минват", "пеноплекс", "пенопласт", "доск", "брус", "фанер",
+    "осб", "osb", "дверь ", "двери", "окно пвх", "стеклопакет", "раковин",
+    "унитаз", "ванн", "смесител", "ремонт",
 )
 
 STOP_WORDS = (
@@ -36,7 +43,7 @@ STOP_WORDS = (
     "силиконовый", "пластиковый контейнер", "сковорода", "кастрюля", "cd диск", "cd-диск",
     "dvd", "винил", "пластинк", "кассет", "прокат", "аренда", "lego", "лего", "елочн", "ёлочн",
     "макулатур", "хлам на вывоз",
-) + FREE_STOP
+) + FREE_BAD
 
 ALLOW_WORDS = (
     "sharp", "panasonic", "national", "jvc", "олимп", "электроника", "корвет", "кливер",
@@ -68,6 +75,7 @@ QUERIES = [
     "осоавиахим", "депутат вс бсср", "мастер спорта ссср", "полтинник 1924", "рубль 1921",
     "монеты вкл", "серебро нб рб",
 ]
+
 FREE_QUERIES = [
     "отдам даром минск", "отдам бесплатно минск", "заберите минск", "отдам минская область",
     "холодильник отдам", "стиральная машина отдам", "диван шкаф отдам", "инструмент отдам",
@@ -98,8 +106,8 @@ PROMPT_ANTIK = """Ты опытный антиквар, нумизмат, фал
 Иначе: МУСОР"""
 
 PROMPT_FREE = """Оценщик вторичного рынка Минска и Минской области. Лот за 0 BYN.
-Бери только рабочие/ликвидные вещи (техника, электроника, мебель, инструмент, велосипеды и др.) от 25 BYN на вторичке РБ.
-ЖЁСТКО ОТСЕИВАЙ: животных/питомцев, одежду/обувь, детские коляски/автокресла/кроватки, автозапчасти/шины/диски, стройматериалы/ремонт, хлам/мусор/макулатуру.
+Бери ТОЛЬКО рабочие/ликвидные бытовые вещи, электронику, мебель, инструмент или велосипеды от 25 BYN на вторичке РБ.
+ЗАПРЕЩЕНО отбирать: животных/питомцев (кошек, собак, хомяков, котят, щенков и т.д.), одежду/вещи/обувь, детские коляски/автокресла/кроватки, автозапчасти/шины/диски, стройматериалы/ремонт, хлам/мусор/макулатуру.
 Шаблон:
 🎁 ЛИКВИД ДАРОМ!
 Что это: [предмет и состояние]
@@ -109,7 +117,7 @@ PROMPT_FREE = """Оценщик вторичного рынка Минска и 
 Иначе: МУСОР"""
 
 PROMPT_THREADS = """Найди через Google Search свежие посты в Threads (threads.net) по Минску и Минской области со словами «отдам даром», «заберите», «вывезти» или «продам».
-НЕ включай животных/питомцев, одежду/обувь, детские коляски, автозапчасти/шины и стройматериалы.
+НЕ включай животных/питомцев, одежду/вещи/обувь, детские коляски, автозапчасти/шины и стройматериалы.
 Верни ТОЛЬКО JSON-массив:
 [{"author":"...","city":"...","intent":"...","summary":"...","url":"..."}]
 Если ничего нет — верни []."""
@@ -119,7 +127,7 @@ client = genai.Client(api_key=GEMINI_KEY, http_options={"api_version": "v1beta",
 
 def get_models():
     lite, flash = [], []
-    bad = ("tts", "audio", "live", "image", "video", "embed", "thinking", "transcribe")
+    bad = ("tts", "audio", "live", "image", "video", "embed", "thinking", "transcribe", "2.5")
     try:
         for m in client.models.list():
             n = m.name.replace("models/", "")
@@ -127,7 +135,7 @@ def get_models():
                 (lite if "flash-lite" in n.lower() else flash if "flash" in n.lower() else []).append(n)
     except Exception as e:
         print("List err:", e, flush=True)
-    res = sorted(lite, reverse=True) + sorted(flash, reverse=True) or ["gemini-2.5-flash-lite", "gemini-2.5-flash"]
+    res = sorted(lite, reverse=True) + sorted(flash, reverse=True) or ["gemini-flash-lite-latest", "gemini-flash-latest"]
     print("Models:", res[:4], flush=True)
     return res
 
@@ -183,10 +191,14 @@ def ask_ai(contents, models, use_search=False):
             if txt:
                 return txt
         except Exception as e:
-            print(f"AI err ({m}): {str(e)[:100]}", flush=True)
-            if any(k in str(e) for k in ("404", "NOT_FOUND", "429", "RESOURCE_EXHAUSTED", "503", "UNAVAILABLE")) and m in models and len(models) > 1:
+            err = str(e)
+            print(f"AI err ({m}): {err[:100]}", flush=True)
+            if any(k in err for k in ("404", "NOT_FOUND")) and m in models and len(models) > 1:
                 models.remove(m)
-            time.sleep(1)
+            elif any(k in err for k in ("429", "RESOURCE_EXHAUSTED", "503", "UNAVAILABLE")):
+                time.sleep(3)
+            else:
+                time.sleep(1)
     return None
 
 
@@ -199,6 +211,11 @@ def build_urls():
     urls += [("antik", BASE + f"cat=4010&lang=ru&query={quote(q)}&size=15&sort=lst.d") for q in q_list[:79]]
     urls += [("free", BASE + f"lang=ru&query={quote(fq)}&size=15&sort=lst.d") for fq in f_list]
     return urls
+
+
+def has_free_bad(txt):
+    low = (txt or "").lower()
+    return any(w in low for w in FREE_BAD)
 
 
 def scan_kufar(seen, models, cold):
@@ -226,7 +243,7 @@ def scan_kufar(seen, models, cold):
             tlow = title.lower()
 
             if mode == "free":
-                if ("минск" not in city.lower() and "минская" not in city.lower()) or (pval is not None and pval > 0) or any(w in tlow for w in FREE_STOP):
+                if ("минск" not in city.lower() and "минская" not in city.lower()) or (pval is not None and pval > 0) or has_free_bad(tlow):
                     seen.add(ad_id)
                     continue
             elif pval is not None and pval > MAX_PRICE_BYN and not (1.0 <= pval <= 5.0):
@@ -239,14 +256,15 @@ def scan_kufar(seen, models, cold):
 
             desc = get_desc(ad_id)
             blow = f"{title} {desc}".lower()
-            if mode == "free" and any(w in blow for w in FREE_STOP):
+            if mode == "free" and has_free_bad(blow):
                 seen.add(ad_id)
                 continue
             if not any(w in blow for w in ALLOW_WORDS) and any(w in blow for w in STOP_WORDS):
                 seen.add(ad_id)
                 continue
 
-            photos = [IMG_BASE + i["path"] for i in (ad.get("images") or [])[:3] if isinstance(i, dict) and i.get("path")]
+            max_imgs = 1 if mode == "free" else 3
+            photos = [IMG_BASE + i["path"] for i in (ad.get("images") or [])[:max_imgs] if isinstance(i, dict) and i.get("path")]
             contents = [f"{PROMPT_FREE if mode == 'free' else PROMPT_ANTIK}\n\nЗаголовок: {title}\nЦена: {pstr}\nГород: {city}\nОписание: {desc or 'Нет'}"]
             for pu in photos:
                 try:
@@ -263,9 +281,12 @@ def scan_kufar(seen, models, cold):
                 print(f"Ad {ad_id} [{mode}] ({title[:24]}) -> {ans[:32]}", flush=True)
                 up = ans.upper()
                 if "МУСОР" not in up and ("ЦЕННАЯ НАХОДКА" in up or "ЛИКВИД ДАРОМ" in up):
+                    if mode == "free" and has_free_bad(f"{title} {desc} {ans}"):
+                        print(f"Blocked free bad after AI: {ad_id}", flush=True)
+                        continue
                     link = "https://www." + f"kufar.by/item/{ad_id}"
                     send_tg(f"{ans}\n📍 Город: {city}\n🔗 Ссылка: {link}", photo=photos[0] if photos else None)
-                time.sleep(1.5)
+                time.sleep(2)
     return checked
 
 
@@ -284,7 +305,7 @@ def scan_threads(seen, models, cold):
             if not isinstance(it, dict):
                 continue
             url, summ = (it.get("url") or "").strip(), (it.get("summary") or "").strip()
-            if (not url and not summ) or any(w in summ.lower() for w in FREE_STOP):
+            if (not url and not summ) or has_free_bad(f"{summ} {it.get('intent') or ''}"):
                 continue
             key = "threads:" + (url or summ[:120])
             if key in seen:
@@ -300,7 +321,7 @@ def scan_threads(seen, models, cold):
                 f"🔗 Ссылка: {url or 'не указана'}"
             )
             sent += 1
-            time.sleep(1)
+            time.sleep(1.5)
     return sent
 
 
