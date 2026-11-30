@@ -15,13 +15,11 @@ BASE = "https://api." + "kufar.by/search-api/v2/search/rendered-paginated?"
 AD_DETAIL_BASE = "https://api." + "kufar.by/search-api/v2/item/"
 IMG_BASE = "https://rms." + "kufar.by/v1/gallery/"
 
-# Точные разделы с ваших скриншотов
+# Уникальные родительские разделы с ваших скриншотов
 CATEGORY_SLUGS = [
-    "antikvariat-i-kollekcii",       # Антиквариат и Коллекционирование
-    "audiotehnika",                  # Аудиотехника
-    "fototehnika-i-optika",          # Фототехника и оптика
-    "predmety-interera-zerkala",     # Предметы интерьера, зеркала
-    "posuda-i-kuhonnye-aksessuary",  # Посуда и кухонные аксессуары
+    "antikvariat-i-kollekcii",       # Хобби, антиквариат, коллекционирование (4010)
+    "audiotehnika",                  # Электроника: аудио- и фототехника (5010)
+    "predmety-interera-zerkala",     # Дом, интерьер и посуда (3060)
 ]
 
 STOP_WORDS = (
@@ -29,13 +27,20 @@ STOP_WORDS = (
     "ремешок для", "браслет для фитнес", "mi band", "apple watch", "батарейка",
     "коробка от", "пустая коробка", "инструкция от", "сломан на запчасти",
     "bluetooth", "блютуз", "jbl ", "яндекс станция", "алиса", "сабвуфер авто",
-    "автомагнитола", "силиконовый", "пластиковый контейнер", "сковорода", "кастрюля"
+    "автомагнитола", "силиконовый", "пластиковый контейнер", "сковорода", "кастрюля",
+    "cd диск", "cd-диск", "cd диски", "dvd", "компакт-диск", "подставка для cd",
+    "диски сд", "лицензионный cd"
 )
 
 PROMPT = """Ты опытный антиквар, нумизмат и оценщик техники СССР в Минске.
 Проанализируй заголовок, описание, город и все приложенные фото объявления.
-Найди предметы с реальной коллекционной ценностью или содержанием драгметаллов (серебро, золото, позолота Au/Au10/Au20, палладий, платина, радиодетали СССР с КМ/золотом, редкая фото- и аудиотехника, фарфор, иконы, монеты) по цене ниже рынка РБ (от 50 BYN и выше) или по цене Договорная.
-Жестко отсеивай современный масс-маркет, современную бытовую технику, обычную посуду из Икеи/магазинов, новоделы и китайские копии.
+Найди предметы с реальной коллекционной ценностью или содержанием драгметаллов по цене ниже рынка РБ (от 50 BYN и выше) или по цене Договорная:
+- драгметаллы (серебро, золото, позолота Au/Au10/Au20, палладий, платина, радиодетали СССР с КМ/золотом);
+- редкие советские часы, фотоаппараты, объективы, винтажная аудиотехника;
+- антикварный фарфор, статуэтки, иконы, монеты, редкие знаки;
+- редкие советские ёлочные игрушки 1930–1960-х годов (на прищепках, ватные, сказочные серии, картонаж, редкие формовые фигурки).
+
+Жестко отсеивай современный масс-маркет, обычные CD/DVD-диски, современную бытовую технику, обычную посуду из магазинов, массовые ёлочные шары 80-х годов, новоделы и китайские копии.
 
 Если лот действительно ценный, ответь строго по шаблону:
 🏺 ЦЕННАЯ НАХОДКА!
@@ -53,14 +58,17 @@ client = genai.Client(
 
 
 def detect_category_ids():
-    """Автоматически определяет актуальные ID категорий Куфара по их URL."""
+    """Автоматически определяет актуальные уникальные ID категорий Куфара."""
     found = {}
+    seen_ids = set()
     for slug in CATEGORY_SLUGS:
         try:
-            r = requests.get(f"https://www.kufar.by/l/{slug}", headers={"User-Agent": "Mozilla/5.0"}, timeout=10)
+            r = requests.get(f"https://kufar.by{slug}", headers={"User-Agent": "Mozilla/5.0"}, timeout=10)
             m = re.search(r'"cat"\s*:\s*\["?(\d+)"?\]', r.text) or re.search(r'"category"\s*:\s*"?(\d+)"?', r.text)
-            if m:
-                found[slug] = m.group(1)
+            if m and m.group(1) not in seen_ids:
+                cat_id = m.group(1)
+                found[slug] = cat_id
+                seen_ids.add(cat_id)
         except Exception as e:
             print(f"Cat err ({slug}):", e, flush=True)
     print("Detected categories:", found, flush=True)
@@ -73,13 +81,15 @@ def build_urls():
     for slug, cat_id in cats.items():
         urls.append(BASE + f"cat={cat_id}&lang=ru&size=15&sort=lst.d")
 
-    # Дополнительные сквозные запросы по всему Куфару (на случай если продавец ошибся разделом)
+    # Сквозные запросы по всему Куфару (включая сезонные ёлочные игрушки СССР)
     urls.extend([
-        BASE + "lang=ru&query=%D0%A1%D0%A1%D0%A1%D0%A0&size=15&sort=lst.d",                           # СССР
-        BASE + "lang=ru&query=%D1%87%D0%B0%D1%81%D1%8B%20%D1%81%D1%81%D1%81%D1%80&size=15&sort=lst.d", # часы ссср
-        BASE + "lang=ru&query=%D0%BF%D0%BE%D0%B7%D0%BE%D0%BB%D0%BE%D1%82&size=15&sort=lst.d",         # позолота
-        BASE + "lang=ru&query=%D1%81%D0%B5%D1%80%D0%B5%D0%B1%D1%80%D0%BE&size=15&sort=lst.d",         # серебро
-        BASE + "lang=ru&query=%D1%80%D0%B0%D0%B4%D0%B8%D0%BE%D0%B4%D0%B5%D1%82%D0%B0%D0%BB%D0%B8&size=15&sort=lst.d", # радиодетали
+        BASE + "lang=ru&query=%D0%A1%D0%A1%D0%A1%D0%A0&size=15&sort=lst.d",                                               # СССР
+        BASE + "lang=ru&query=%D1%87%D0%B0%D1%81%D1%8B%20%D1%81%D1%81%D1%81%D1%80&size=15&sort=lst.d",                     # часы ссср
+        BASE + "lang=ru&query=%D0%BF%D0%BE%D0%B7%D0%BE%D0%BB%D0%BE%D1%82&size=15&sort=lst.d",                             # позолота
+        BASE + "lang=ru&query=%D1%81%D0%B5%D1%80%D0%B5%D0%B1%D1%80%D0%BE&size=15&sort=lst.d",                             # серебро
+        BASE + "lang=ru&query=%D1%80%D0%B0%D0%B4%D0%B8%D0%BE%D0%B4%D0%B5%D1%82%D0%B0%D0%BB%D0%B8&size=15&sort=lst.d",     # радиодетали
+        BASE + "lang=ru&query=%D0%B5%D0%BB%D0%BE%D1%87%D0%BD%D1%8B%D0%B5%20%D0%B8%D0%B3%D1%80%D1%83%D1%88%D0%BA%D0%B8%20%D1%81%D1%81%D1%81%D1%80&size=15&sort=lst.d", # елочные игрушки ссср
+        BASE + "lang=ru&query=%D1%91%D0%BB%D0%BE%D1%87%D0%BD%D1%8B%D0%B5%20%D0%B8%D0%B3%D1%80%D1%83%D1%88%D0%BA%D0%B8%20%D1%81%D1%81%D1%81%D1%80&size=15&sort=lst.d", # ёлочные игрушки ссср
     ])
     return urls
 
@@ -246,28 +256,3 @@ def main():
                 try:
                     img_data = requests.get(p_url, timeout=8).content
                     contents.append(
-                        types.Part.from_bytes(data=img_data, mime_type="image/jpeg")
-                    )
-                except Exception as e:
-                    print("Img err:", e, flush=True)
-
-            answer = ask_gemini(contents, models)
-
-            if answer:
-                seen.add(ad_id)
-                checked += 1
-                print(f"Ad {ad_id} ({title[:25]}) -> {answer[:35]}", flush=True)
-
-                if "МУСОР" not in answer.upper() and "ЦЕННАЯ НАХОДКА" in answer.upper():
-                    msg = f"{answer}\n📍 Город: {city}\n🔗 Ссылка: {link}"
-                    first_photo = photo_urls if photo_urls else None
-                    send_tg(msg, photo=first_photo)
-
-            time.sleep(2)
-
-    with open("seen_ads.json", "w", encoding="utf-8") as f:
-        json.dump(list(seen)[-3000:], f, ensure_ascii=False)
-
-
-if __name__ == "__main__":
-    main()
