@@ -1,6 +1,7 @@
 import os
 import json
 import time
+import random
 import urllib.parse
 import requests
 from google import genai
@@ -54,14 +55,15 @@ SEARCH_QUERIES = [
 # Локальный отсев мусора до вызова AI
 STOP_WORDS = (
     "пластинк", "винил", "грампластинк", "кассет", "аудиокассет", "видеокассет", "vhs",
-    "cd диск", "cd-диск", "cd диски", "dvd", "компакт-диск", "подставка для cd",
-    "диски сд", "лицензионный cd", "mp3",
+    "cd диск", "cd-диск", "cd диски", "cd(", "cd ", "dvd", "компакт-диск", "подставка для cd",
+    "диски сд", "лицензионный cd", "mp3", "lp.", " lp",
     "чехол", "защитное стекло", "кабель", "зарядное", "наушники", "airpods",
     "ремешок для", "браслет для", "mi band", "apple watch", "смарт", "smart",
     "коробка от", "пустая коробка", "инструкция от", "новодел", "реплика", "муляж",
     "bluetooth", "блютуз", "jbl ", "яндекс станция", "алиса", "сабвуфер",
     "автомагнитол", "силиконовый", "пластиковый контейнер", "сковорода", "кастрюля",
-    "аналог лего", "совместим с лего", "bela", "lepin", "sluban"
+    "аналог лего", "совместим с лего", "bela", "lepin", "sluban",
+    "прокат", "аренда", "стол раздвижной"
 )
 
 # Исключения из стоп-слов
@@ -98,6 +100,7 @@ def build_urls():
     urls = [BASE + f"cat={c}&lang=ru&size=20&sort=lst.d" for c in CAT_IDS]
     for q in SEARCH_QUERIES:
         urls.append(BASE + f"lang=ru&query={urllib.parse.quote(q)}&size=10&sort=lst.d")
+    random.shuffle(urls)
     return urls
 
 
@@ -155,6 +158,8 @@ def ask_ai(contents, models):
                 models.remove(m)
             time.sleep(1)
     return None
+
+
 def main():
     urls, models = build_urls(), get_models()
     seen = set(json.load(open("seen_ads.json"))) if os.path.exists("seen_ads.json") else set()
@@ -164,46 +169,44 @@ def main():
         if checked >= MAX_CHECKS or not models:
             break
         try:
+
             ads = requests.get(u, headers=HEADERS, timeout=10).json().get("ads", [])
-        except Exception:
-            continue
-        for ad in ads:
-            ad_id = str(ad.get("ad_id"))
-            if not ad_id or ad_id in seen:
-                continue
-            if first:
-                seen.add(ad_id)
-                continue
-            if checked >= MAX_CHECKS or not models:
-                break
-            title = ad.get("subject", "Без названия")
-            if is_junk_title(title):
-                seen.add(ad_id)
-                continue
-            p_byn = ad.get("price_byn", "0")
-            price = f"{int(p_byn)/100:.2f} BYN" if p_byn and p_byn != "0" and p_byn.isdigit() else "Договорная"
-            city = next((p["vl"] if isinstance(p.get("vl"), list) and p["vl"] else p.get("vl") for p in ad.get("ad_parameters", []) if p.get("p") in ("area", "region") and p.get("vl")), "РБ")
-            link = "https://www." + f"kufar.by/item/{ad_id}"
-            desc = get_desc(ad_id)
-            photos = [IMG_BASE + i["path"] for i in (ad.get("images") or [])[:3] if isinstance(i, dict) and "path" in i]
-            contents = [f"{PROMPT}\n\nЗаголовок: {title}\nЦена: {price}\nГород: {city}\nОписание: {desc or 'Нет'}"]
-            for pu in photos:
-                try:
-                    contents.append(types.Part.from_bytes(data=requests.get(pu, timeout=8).content, mime_type="image/jpeg"))
-                except Exception:
-                    pass
-            ans = ask_ai(contents, models)
-            if ans:
-                seen.add(ad_id)
-                checked += 1
-                print(f"Ad {ad_id} ({title[:25]}) -> {ans[:30]}", flush=True)
-                if "МУСОР" not in ans.upper() and "ЦЕННАЯ НАХОДКА" in ans.upper():
-                    send_tg(f"{ans}\n📍 Город: {city}\n🔗 Ссылка: {link}", photo=photos[0] if photos else None)
-            time.sleep(1.5)
-
-    with open("seen_ads.json", "w", encoding="utf-8") as f:
-        json.dump(list(seen)[-4000:], f, ensure_ascii=False)
-
-
-if __name__ == "__main__":
-    main()
+except Exception:
+continue
+for ad in ads:
+ad_id = str(ad.get("ad_id"))
+if not ad_id or ad_id in seen:
+continue
+if first:
+seen.add(ad_id)
+continue
+if checked >= MAX_CHECKS or not models:
+break
+title = ad.get("subject", "Без названия")
+if is_junk_title(title):
+seen.add(ad_id)
+continue
+p_byn = ad.get("price_byn", "0")
+price = f"{int(p_byn)/100:.2f} BYN" if p_byn and p_byn != "0" and p_byn.isdigit() else "Договорная"
+city = next((p["vl"] if isinstance(p.get("vl"), list) and p["vl"] else p.get("vl") for p in ad.get("ad_parameters", []) if p.get("p") in ("area", "region") and p.get("vl")), "РБ")
+link = "https://www." + f"kufar.by/item/{ad_id}"
+desc = get_desc(ad_id)
+photos = [IMG_BASE + i["path"] for i in (ad.get("images") or [])[:3] if isinstance(i, dict) and "path" in i]
+contents = [f"{PROMPT}\n\nЗаголовок: {title}\nЦена: {price}\nГород: {city}\nОписание: {desc or 'Нет'}"]
+for pu in photos:
+try:
+contents.append(types.Part.from_bytes(data=requests.get(pu, timeout=8).content, mime_type="image/jpeg"))
+except Exception:
+pass
+ans = ask_ai(contents, models)
+if ans:
+seen.add(ad_id)
+checked += 1
+print(f"Ad {ad_id} ({title[:25]}) -> {ans[:30]}", flush=True)
+if "МУСОР" not in ans.upper() and "ЦЕННАЯ НАХОДКА" in ans.upper():
+send_tg(f"{ans}\n📍 Город: {city}\n🔗 Ссылка: {link}", photo=photos if photos else None)
+time.sleep(1.5)
+with open("seen_ads.json", "w", encoding="utf-8") as f:
+json.dump(list(seen)[-4000:], f, ensure_ascii=False)
+if name == "main":
+main()
