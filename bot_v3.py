@@ -198,10 +198,10 @@ def fetch_kufar_page(params: Dict[str, Any]) -> List[Dict[str, Any]]:
         logger.warning(f"Ошибка запроса Kufar ({params}): {e}")
         return []
 def extract_first_photo(ad: Dict[str, Any]) -> Optional[str]:
-    images = ad.get("images", [])
+    images = ad.get("images") or []
     if not images or not isinstance(images, list):
         return None
-    first_img = images
+    first_img = images[0]
     if isinstance(first_img, dict):
         path = first_img.get("path")
         if path:
@@ -215,7 +215,7 @@ def collect_candidates(seen_set: set) -> List[Dict[str, Any]]:
     logger.info("Сканирование категории cat=4010 (Антиквариат)...")
     cat_ads = fetch_kufar_page({"cat": "4010", "lang": "ru", "size": "60"})
     for ad in cat_ads:
-        ad_id = str(ad.get("ad_id", ""))
+        ad_id = str(ad.get("ad_id") or "")
         if ad_id:
             raw_ads_map[ad_id] = ad
 
@@ -227,7 +227,7 @@ def collect_candidates(seen_set: set) -> List[Dict[str, Any]]:
     for query in selected_queries:
         ads = fetch_kufar_page({"query": query, "lang": "ru", "size": "25"})
         for ad in ads:
-            ad_id = str(ad.get("ad_id", ""))
+            ad_id = str(ad.get("ad_id") or "")
             if ad_id:
                 raw_ads_map[ad_id] = ad
         time.sleep(0.35)
@@ -237,8 +237,8 @@ def collect_candidates(seen_set: set) -> List[Dict[str, Any]]:
         if ad_id in seen_set:
             continue
 
-        title = ad.get("subject", "").strip()
-        body = ad.get("body_short", "").strip()
+        title = (ad.get("subject") or "").strip()
+        body = (ad.get("body_short") or "").strip()
 
         raw_price = ad.get("price_byn")
         if raw_price and str(raw_price).isdigit():
@@ -260,6 +260,7 @@ def collect_candidates(seen_set: set) -> List[Dict[str, Any]]:
 
     random.shuffle(candidates)
     return candidates
+
 
 
 def discover_gemini_models(client: genai.Client) -> List[str]:
