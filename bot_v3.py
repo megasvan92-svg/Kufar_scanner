@@ -1,4 +1,5 @@
 import os
+import re
 import json
 import time
 import requests
@@ -14,28 +15,27 @@ BASE = "https://api." + "kufar.by/search-api/v2/search/rendered-paginated?"
 AD_DETAIL_BASE = "https://api." + "kufar.by/search-api/v2/item/"
 IMG_BASE = "https://rms." + "kufar.by/v1/gallery/"
 
-URLS = [
-    BASE + "lang=ru&query=%D0%A1%D0%A1%D0%A1%D0%A0&size=15&sort=lst.d",                           # СССР
-    BASE + "lang=ru&query=%D0%B0%D0%BD%D1%82%D0%B8%D0%BA%D0%B2%D0%B0%D1%80%D0%B8%D0%B0%D1%82&size=15&sort=lst.d", # антиквариат
-    BASE + "lang=ru&query=%D1%87%D0%B0%D1%81%D1%8B%20%D1%81%D1%81%D1%81%D1%80&size=15&sort=lst.d", # часы ссср
-    BASE + "lang=ru&query=%D0%BF%D0%BE%D0%B7%D0%BE%D0%BB%D0%BE%D1%82&size=15&sort=lst.d",         # позолота / позолоченные
-    BASE + "lang=ru&query=%D1%81%D0%B5%D1%80%D0%B5%D0%B1%D1%80%D0%BE&size=15&sort=lst.d",         # серебро
-    BASE + "lang=ru&query=%D1%80%D0%B0%D0%B4%D0%B8%D0%BE%D0%B4%D0%B5%D1%82%D0%B0%D0%BB%D0%B8&size=15&sort=lst.d", # радиодетали
-    BASE + "lang=ru&query=%D1%84%D0%BE%D1%82%D0%BE%D0%B0%D0%BF%D0%BF%D0%B0%D1%80%D0%B0%D1%82%20%D1%81%D1%81%D1%81%D1%80&size=15&sort=lst.d", # фотоаппарат ссср
-    BASE + "lang=ru&query=%D1%81%D1%82%D0%B0%D1%82%D1%83%D1%8D%D1%82%D0%BA%D0%B0%20%D1%81%D1%81%D1%81%D1%80&size=15&sort=lst.d", # статуэтка ссср
+# Точные разделы с ваших скриншотов
+CATEGORY_SLUGS = [
+    "antikvariat-i-kollekcii",       # Антиквариат и Коллекционирование
+    "audiotehnika",                  # Аудиотехника
+    "fototehnika-i-optika",          # Фототехника и оптика
+    "predmety-interera-zerkala",     # Предметы интерьера, зеркала
+    "posuda-i-kuhonnye-aksessuary",  # Посуда и кухонные аксессуары
 ]
 
-# Явный современный ширпотреб, на который не стоит тратить лимит нейросети
 STOP_WORDS = (
     "чехол", "защитное стекло", "кабель", "зарядное", "наушники", "airpods",
     "ремешок для", "браслет для фитнес", "mi band", "apple watch", "батарейка",
-    "коробка от", "пустая коробка", "инструкция от", "сломан на запчасти"
+    "коробка от", "пустая коробка", "инструкция от", "сломан на запчасти",
+    "bluetooth", "блютуз", "jbl ", "яндекс станция", "алиса", "сабвуфер авто",
+    "автомагнитола", "силиконовый", "пластиковый контейнер", "сковорода", "кастрюля"
 )
 
 PROMPT = """Ты опытный антиквар, нумизмат и оценщик техники СССР в Минске.
 Проанализируй заголовок, описание, город и все приложенные фото объявления.
-Найди предметы с реальной коллекционной ценностью или содержанием драгметаллов (серебро, золото, позолота Au/Au10/Au20, палладий, платина, радиодетали СССР с КМ/золотом) по цене ниже рынка РБ (от 50 BYN и выше) или по цене Договорная.
-Жестко отсеивай современный ширпотреб, новоделы, китайские копии, обычную посуду и массовые дешевые вещи.
+Найди предметы с реальной коллекционной ценностью или содержанием драгметаллов (серебро, золото, позолота Au/Au10/Au20, палладий, платина, радиодетали СССР с КМ/золотом, редкая фото- и аудиотехника, фарфор, иконы, монеты) по цене ниже рынка РБ (от 50 BYN и выше) или по цене Договорная.
+Жестко отсеивай современный масс-маркет, современную бытовую технику, обычную посуду из Икеи/магазинов, новоделы и китайские копии.
 
 Если лот действительно ценный, ответь строго по шаблону:
 🏺 ЦЕННАЯ НАХОДКА!
@@ -50,6 +50,38 @@ client = genai.Client(
     api_key=GEMINI_KEY,
     http_options={"api_version": "v1beta", "timeout": 25000}
 )
+
+
+def detect_category_ids():
+    """Автоматически определяет актуальные ID категорий Куфара по их URL."""
+    found = {}
+    for slug in CATEGORY_SLUGS:
+        try:
+            r = requests.get(f"https://www.kufar.by/l/{slug}", headers={"User-Agent": "Mozilla/5.0"}, timeout=10)
+            m = re.search(r'"cat"\s*:\s*\["?(\d+)"?\]', r.text) or re.search(r'"category"\s*:\s*"?(\d+)"?', r.text)
+            if m:
+                found[slug] = m.group(1)
+        except Exception as e:
+            print(f"Cat err ({slug}):", e, flush=True)
+    print("Detected categories:", found, flush=True)
+    return found
+
+
+def build_urls():
+    cats = detect_category_ids()
+    urls = []
+    for slug, cat_id in cats.items():
+        urls.append(BASE + f"cat={cat_id}&lang=ru&size=15&sort=lst.d")
+
+    # Дополнительные сквозные запросы по всему Куфару (на случай если продавец ошибся разделом)
+    urls.extend([
+        BASE + "lang=ru&query=%D0%A1%D0%A1%D0%A1%D0%A0&size=15&sort=lst.d",                           # СССР
+        BASE + "lang=ru&query=%D1%87%D0%B0%D1%81%D1%8B%20%D1%81%D1%81%D1%81%D1%80&size=15&sort=lst.d", # часы ссср
+        BASE + "lang=ru&query=%D0%BF%D0%BE%D0%B7%D0%BE%D0%BB%D0%BE%D1%82&size=15&sort=lst.d",         # позолота
+        BASE + "lang=ru&query=%D1%81%D0%B5%D1%80%D0%B5%D0%B1%D1%80%D0%BE&size=15&sort=lst.d",         # серебро
+        BASE + "lang=ru&query=%D1%80%D0%B0%D0%B4%D0%B8%D0%BE%D0%B4%D0%B5%D1%82%D0%B0%D0%BB%D0%B8&size=15&sort=lst.d", # радиодетали
+    ])
+    return urls
 
 
 def get_working_models():
@@ -89,7 +121,6 @@ def send_tg(text, photo=None):
                 data={"chat_id": TG_CHAT, "photo": photo, "caption": text[:1024]},
                 timeout=12
             )
-            # Если Telegram не принял картинку по URL, отправляем текстом
             if r.status_code != 200:
                 r = requests.post(
                     base + "/sendMessage",
@@ -129,7 +160,6 @@ def get_city(ad):
 
 
 def fetch_ad_description(ad_id):
-    """Подгружает полное описание объявления из карточки товара."""
     try:
         url = f"{AD_DETAIL_BASE}{ad_id}/rendered?lang=ru"
         r = requests.get(url, headers=HEADERS, timeout=8)
@@ -158,13 +188,14 @@ def ask_gemini(contents, models):
 
 
 def main():
+    urls = build_urls()
     models = get_working_models()
     seen = set(json.load(open("seen_ads.json"))) if os.path.exists("seen_ads.json") else set()
     first = len(seen) < 50
     checked = 0
 
-    for u in URLS:
-        if checked >= 10 or not models:
+    for u in urls:
+        if checked >= 12 or not models:
             break
         try:
             resp = requests.get(u, headers=HEADERS, timeout=10).json()
@@ -183,7 +214,7 @@ def main():
                 seen.add(ad_id)
                 continue
 
-            if checked >= 10 or not models:
+            if checked >= 12 or not models:
                 break
 
             title = ad.get("subject", "Без названия")
@@ -222,7 +253,6 @@ def main():
 
             answer = ask_gemini(contents, models)
 
-            # Запоминаем объявление как просмотренное только если нейросеть реально дала ответ
             if answer:
                 seen.add(ad_id)
                 checked += 1
@@ -236,7 +266,7 @@ def main():
             time.sleep(2)
 
     with open("seen_ads.json", "w", encoding="utf-8") as f:
-        json.dump(list(seen)[-2500:], f, ensure_ascii=False)
+        json.dump(list(seen)[-3000:], f, ensure_ascii=False)
 
 
 if __name__ == "__main__":
