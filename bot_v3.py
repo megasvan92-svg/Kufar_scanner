@@ -1,4 +1,4 @@
-import os, re, json, time, requests
+import os, json, time, requests
 from google import genai
 from google.genai import types
 
@@ -11,7 +11,7 @@ BASE = "https://api." + "kufar.by/search-api/v2/search/rendered-paginated?"
 AD_DETAIL = "https://api." + "kufar.by/search-api/v2/item/"
 IMG_BASE = "https://rms." + "kufar.by/v1/gallery/"
 
-SLUGS = ["antikvariat-i-kollekcii", "audiotehnika", "predmety-interera-zerkala"]
+CAT_IDS = ["4010", "5010", "3060"]
 
 STOP_WORDS = (
     "чехол", "защитное стекло", "кабель", "зарядное", "наушники", "airpods",
@@ -42,17 +42,7 @@ PROMPT = """Ты опытный антиквар, нумизмат и оценщ
 client = genai.Client(api_key=GEMINI_KEY, http_options={"api_version": "v1beta", "timeout": 25000})
 
 def build_urls():
-    urls, seen_ids = [], set()
-    for s in SLUGS:
-        try:
-            r = requests.get(f"https://kufar.by{s}", headers={"User-Agent": "Mozilla/5.0"}, timeout=10)
-            m = re.search(r'"cat"\s*:\s*\["?(\d+)"?\]', r.text) or re.search(r'"category"\s*:\s*"?(\d+)"?', r.text)
-            if m and m.group(1) not in seen_ids:
-                seen_ids.add(m.group(1))
-                urls.append(BASE + f"cat={m.group(1)}&lang=ru&size=15&sort=lst.d")
-        except Exception as e:
-            print("Cat err:", e, flush=True)
-    print("Categories:", list(seen_ids), flush=True)
+    urls = [BASE + f"cat={c}&lang=ru&size=15&sort=lst.d" for c in CAT_IDS]
     urls += [
         BASE + "lang=ru&query=%D0%A1%D0%A1%D0%A1%D0%A0&size=15&sort=lst.d",
         BASE + "lang=ru&query=%D1%87%D0%B0%D1%81%D1%8B%20%D1%81%D1%81%D1%81%D1%80&size=15&sort=lst.d",
@@ -137,7 +127,7 @@ def main():
             p_byn = ad.get("price_byn", "0")
             price = f"{int(p_byn)/100:.2f} BYN" if p_byn and p_byn != "0" and p_byn.isdigit() else "Договорная"
             city = next((p["vl"] if isinstance(p.get("vl"), list) and p["vl"] else p.get("vl") for p in ad.get("ad_parameters", []) if p.get("p") in ("area", "region") and p.get("vl")), "РБ")
-            link = ad.get("ad_link", f"https://kufar.by{ad_id}")
+            link = "https://www." + f"kufar.by/item/{ad_id}"
             desc = get_desc(ad_id)
             photos = [IMG_BASE + i["path"] for i in (ad.get("images") or [])[:3] if isinstance(i, dict) and "path" in i]
             contents = [f"{PROMPT}\n\nЗаголовок: {title}\nЦена: {price}\nГород: {city}\nОписание: {desc or 'Нет'}"]
