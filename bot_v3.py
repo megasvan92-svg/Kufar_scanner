@@ -1,8 +1,4 @@
-import os
-import re
-import json
-import time
-import requests
+import os, re, json, time, requests
 from google import genai
 from google.genai import types
 
@@ -12,15 +8,10 @@ TG_CHAT = os.environ["TELEGRAM_CHAT_ID"]
 
 HEADERS = {"User-Agent": "Mozilla/5.0", "Accept": "application/json"}
 BASE = "https://api." + "kufar.by/search-api/v2/search/rendered-paginated?"
-AD_DETAIL_BASE = "https://api." + "kufar.by/search-api/v2/item/"
+AD_DETAIL = "https://api." + "kufar.by/search-api/v2/item/"
 IMG_BASE = "https://rms." + "kufar.by/v1/gallery/"
 
-# Уникальные родительские разделы с ваших скриншотов
-CATEGORY_SLUGS = [
-    "antikvariat-i-kollekcii",       # Хобби, антиквариат, коллекционирование (4010)
-    "audiotehnika",                  # Электроника: аудио- и фототехника (5010)
-    "predmety-interera-zerkala",     # Дом, интерьер и посуда (3060)
-]
+SLUGS = ["antikvariat-i-kollekcii", "audiotehnika", "predmety-interera-zerkala"]
 
 STOP_WORDS = (
     "чехол", "защитное стекло", "кабель", "зарядное", "наушники", "airpods",
@@ -33,226 +24,139 @@ STOP_WORDS = (
 )
 
 PROMPT = """Ты опытный антиквар, нумизмат и оценщик техники СССР в Минске.
-Проанализируй заголовок, описание, город и все приложенные фото объявления.
+Проанализируй заголовок, описание, город и приложенные фото объявления.
 Найди предметы с реальной коллекционной ценностью или содержанием драгметаллов по цене ниже рынка РБ (от 50 BYN и выше) или по цене Договорная:
 - драгметаллы (серебро, золото, позолота Au/Au10/Au20, палладий, платина, радиодетали СССР с КМ/золотом);
 - редкие советские часы, фотоаппараты, объективы, винтажная аудиотехника;
 - антикварный фарфор, статуэтки, иконы, монеты, редкие знаки;
-- редкие советские ёлочные игрушки 1930–1960-х годов (на прищепках, ватные, сказочные серии, картонаж, редкие формовые фигурки).
-
-Жестко отсеивай современный масс-маркет, обычные CD/DVD-диски, современную бытовую технику, обычную посуду из магазинов, массовые ёлочные шары 80-х годов, новоделы и китайские копии.
-
-Если лот действительно ценный, ответь строго по шаблону:
+- редкие советские ёлочные игрушки 1930-1960-х годов (на прищепках, ватные, сказочные серии, картонаж, редкие формовые фигурки).
+Отсеивай современный масс-маркет, обычные CD/DVD-диски, современную технику, обычную посуду, массовые шары 80-х и копии.
+Если лот ценный, ответь строго по шаблону:
 🏺 ЦЕННАЯ НАХОДКА!
-Что это: [точное название, модель, год, металл/проба или детали]
+Что это: [название, модель, год, металл/проба]
 Цена продавца: [цена]
-Реальный рынок РБ: [реальный диапазон цен в BYN]
-В чем ценность: [редкость, тираж или содержание драгметаллов]
+Реальный рынок РБ: [диапазон в BYN]
+В чем ценность: [редкость или драгметаллы]
+Если не подходит — ответь одним словом: МУСОР"""
 
-Если лот не представляет ценности — ответь одним словом: МУСОР"""
-
-client = genai.Client(
-    api_key=GEMINI_KEY,
-    http_options={"api_version": "v1beta", "timeout": 25000}
-)
-
-
-def detect_category_ids():
-    """Автоматически определяет актуальные уникальные ID категорий Куфара."""
-    found = {}
-    seen_ids = set()
-    for slug in CATEGORY_SLUGS:
-        try:
-            r = requests.get(f"https://kufar.by{slug}", headers={"User-Agent": "Mozilla/5.0"}, timeout=10)
-            m = re.search(r'"cat"\s*:\s*\["?(\d+)"?\]', r.text) or re.search(r'"category"\s*:\s*"?(\d+)"?', r.text)
-            if m and m.group(1) not in seen_ids:
-                cat_id = m.group(1)
-                found[slug] = cat_id
-                seen_ids.add(cat_id)
-        except Exception as e:
-            print(f"Cat err ({slug}):", e, flush=True)
-    print("Detected categories:", found, flush=True)
-    return found
-
+client = genai.Client(api_key=GEMINI_KEY, http_options={"api_version": "v1beta", "timeout": 25000})
 
 def build_urls():
-    cats = detect_category_ids()
-    urls = []
-    for slug, cat_id in cats.items():
-        urls.append(BASE + f"cat={cat_id}&lang=ru&size=15&sort=lst.d")
-
-    # Сквозные запросы по всему Куфару (включая сезонные ёлочные игрушки СССР)
-    urls.extend([
-        BASE + "lang=ru&query=%D0%A1%D0%A1%D0%A1%D0%A0&size=15&sort=lst.d",                                               # СССР
-        BASE + "lang=ru&query=%D1%87%D0%B0%D1%81%D1%8B%20%D1%81%D1%81%D1%81%D1%80&size=15&sort=lst.d",                     # часы ссср
-        BASE + "lang=ru&query=%D0%BF%D0%BE%D0%B7%D0%BE%D0%BB%D0%BE%D1%82&size=15&sort=lst.d",                             # позолота
-        BASE + "lang=ru&query=%D1%81%D0%B5%D1%80%D0%B5%D0%B1%D1%80%D0%BE&size=15&sort=lst.d",                             # серебро
-        BASE + "lang=ru&query=%D1%80%D0%B0%D0%B4%D0%B8%D0%BE%D0%B4%D0%B5%D1%82%D0%B0%D0%BB%D0%B8&size=15&sort=lst.d",     # радиодетали
-        BASE + "lang=ru&query=%D0%B5%D0%BB%D0%BE%D1%87%D0%BD%D1%8B%D0%B5%20%D0%B8%D0%B3%D1%80%D1%83%D1%88%D0%BA%D0%B8%20%D1%81%D1%81%D1%81%D1%80&size=15&sort=lst.d", # елочные игрушки ссср
-        BASE + "lang=ru&query=%D1%91%D0%BB%D0%BE%D1%87%D0%BD%D1%8B%D0%B5%20%D0%B8%D0%B3%D1%80%D1%83%D1%88%D0%BA%D0%B8%20%D1%81%D1%81%D1%81%D1%80&size=15&sort=lst.d", # ёлочные игрушки ссср
-    ])
+    urls, seen_ids = [], set()
+    for s in SLUGS:
+        try:
+            r = requests.get(f"https://kufar.by{s}", headers={"User-Agent": "Mozilla/5.0"}, timeout=10)
+            m = re.search(r'"cat"\s*:\s*\["?(\d+)"?\]', r.text) or re.search(r'"category"\s*:\s*"?(\d+)"?', r.text)
+            if m and m.group(1) not in seen_ids:
+                seen_ids.add(m.group(1))
+                urls.append(BASE + f"cat={m.group(1)}&lang=ru&size=15&sort=lst.d")
+        except Exception as e:
+            print("Cat err:", e, flush=True)
+    print("Categories:", list(seen_ids), flush=True)
+    urls += [
+        BASE + "lang=ru&query=%D0%A1%D0%A1%D0%A1%D0%A0&size=15&sort=lst.d",
+        BASE + "lang=ru&query=%D1%87%D0%B0%D1%81%D1%8B%20%D1%81%D1%81%D1%81%D1%80&size=15&sort=lst.d",
+        BASE + "lang=ru&query=%D0%BF%D0%BE%D0%B7%D0%BE%D0%BB%D0%BE%D1%82&size=15&sort=lst.d",
+        BASE + "lang=ru&query=%D1%81%D0%B5%D1%80%D0%B5%D0%B1%D1%80%D0%BE&size=15&sort=lst.d",
+        BASE + "lang=ru&query=%D1%80%D0%B0%D0%B4%D0%B8%D0%BE%D0%B4%D0%B5%D1%82%D0%B0%D0%BB%D0%B8&size=15&sort=lst.d",
+        BASE + "lang=ru&query=%D0%B5%D0%BB%D0%BE%D1%87%D0%BD%D1%8B%D0%B5%20%D0%B8%D0%B3%D1%80%D1%83%D1%88%D0%BA%D0%B8%20%D1%81%D1%81%D1%81%D1%80&size=15&sort=lst.d",
+        BASE + "lang=ru&query=%D1%91%D0%BB%D0%BE%D1%87%D0%BD%D1%8B%D0%B5%20%D0%B8%D0%B3%D1%80%D1%83%D1%88%D0%BA%D0%B8%20%D1%81%D1%81%D1%81%D1%80&size=15&sort=lst.d",
+    ]
     return urls
 
-
-def get_working_models():
-    lite_models = []
-    flash_models = []
-    exclude = ("tts", "audio", "live", "image", "video", "embed", "thinking", "transcribe")
-
+def get_models():
+    lite, flash = [], []
+    bad = ("tts", "audio", "live", "image", "video", "embed", "thinking", "transcribe")
     try:
         for m in client.models.list():
-            name = m.name.replace("models/", "")
-            actions = getattr(m, "supported_actions", []) or []
-            if "generateContent" not in actions:
-                continue
-            if any(x in name.lower() for x in exclude):
-                continue
-            if "flash-lite" in name.lower():
-                lite_models.append(name)
-            elif "flash" in name.lower():
-                flash_models.append(name)
+            n = m.name.replace("models/", "")
+            if "generateContent" in (getattr(m, "supported_actions", []) or []) and not any(x in n.lower() for x in bad):
+                (lite if "flash-lite" in n.lower() else flash).append(n) if "flash" in n.lower() else None
     except Exception as e:
-        print("List models err:", e, flush=True)
-
-    candidates = sorted(lite_models, reverse=True) + sorted(flash_models, reverse=True)
-    if not candidates:
-        candidates = ["gemini-2.5-flash-lite", "gemini-2.5-flash"]
-
-    print("Available models:", candidates, flush=True)
-    return candidates
-
+        print("List err:", e, flush=True)
+    res = sorted(lite, reverse=True) + sorted(flash, reverse=True) or ["gemini-2.5-flash-lite", "gemini-2.5-flash"]
+    print("Models:", res[:4], flush=True)
+    return res
 
 def send_tg(text, photo=None):
     base = "https://api." + "telegram.org/bot" + TG_TOKEN
     try:
-        if photo:
-            r = requests.post(
-                base + "/sendPhoto",
-                data={"chat_id": TG_CHAT, "photo": photo, "caption": text[:1024]},
-                timeout=12
-            )
-            if r.status_code != 200:
-                r = requests.post(
-                    base + "/sendMessage",
-                    data={"chat_id": TG_CHAT, "text": text[:4096]},
-                    timeout=12
-                )
-        else:
-            r = requests.post(
-                base + "/sendMessage",
-                data={"chat_id": TG_CHAT, "text": text[:4096]},
-                timeout=12
-            )
+        r = requests.post(base + "/sendPhoto", data={"chat_id": TG_CHAT, "photo": photo, "caption": text[:1024]}, timeout=12) if photo else None
+        if not r or r.status_code != 200:
+            r = requests.post(base + "/sendMessage", data={"chat_id": TG_CHAT, "text": text[:4096]}, timeout=12)
         print("TG:", r.status_code, flush=True)
     except Exception as e:
         print("TG err:", e, flush=True)
 
-
-def get_price(ad):
-    price_byn = ad.get("price_byn", "0")
-    if not price_byn or price_byn == "0":
-        return "Договорная"
+def get_desc(ad_id):
     try:
-        return f"{int(price_byn) / 100:.2f} BYN"
-    except ValueError:
-        return "Договорная"
-
-
-def get_city(ad):
-    for param in ad.get("ad_parameters", []):
-        if param.get("p") in ("area", "region"):
-            val = param.get("vl")
-            if isinstance(val, list) and val:
-                return val
-            if isinstance(val, str):
-                return val
-    return "РБ"
-
-
-def fetch_ad_description(ad_id):
-    try:
-        url = f"{AD_DETAIL_BASE}{ad_id}/rendered?lang=ru"
-        r = requests.get(url, headers=HEADERS, timeout=8)
+        r = requests.get(f"{AD_DETAIL}{ad_id}/rendered?lang=ru", headers=HEADERS, timeout=8)
         if r.status_code == 200:
-            data = r.json()
-            result = data.get("result", {})
-            body = result.get("body", "") or ""
-            return body.strip()[:1200]
-    except Exception as e:
-        print(f"Desc err ({ad_id}):", e, flush=True)
+            return (r.json().get("result", {}).get("body", "") or "").strip()[:1200]
+    except Exception:
+        pass
     return ""
 
-
-def ask_gemini(contents, models):
+def ask_ai(contents, models):
     for m in list(models):
         try:
-            res = client.models.generate_content(model=m, contents=contents)
-            return (res.text or "").strip()
+            return (client.models.generate_content(model=m, contents=contents).text or "").strip()
         except Exception as e:
             err = str(e)
-            print(f"Gemini err ({m}): {err[:120]}", flush=True)
-            if "404" in err or "NOT_FOUND" in err or "429" in err or "RESOURCE_EXHAUSTED" in err:
+            print(f"AI err ({m}): {err[:90]}", flush=True)
+            if any(k in err for k in ("404", "NOT_FOUND", "429", "RESOURCE_EXHAUSTED")):
                 models.remove(m)
             time.sleep(1)
     return None
 
-
 def main():
-    urls = build_urls()
-    models = get_working_models()
+    urls, models = build_urls(), get_models()
     seen = set(json.load(open("seen_ads.json"))) if os.path.exists("seen_ads.json") else set()
-    first = len(seen) < 50
-    checked = 0
+    first, checked = len(seen) < 50, 0
 
     for u in urls:
         if checked >= 12 or not models:
             break
         try:
-            resp = requests.get(u, headers=HEADERS, timeout=10).json()
-            ads = resp.get("ads", [])
-            print(f"Kufar ads: {len(ads)}", flush=True)
-        except Exception as e:
-            print("Kufar err:", e, flush=True)
+            ads = requests.get(u, headers=HEADERS, timeout=10).json().get("ads", [])
+        except Exception:
             continue
-
         for ad in ads:
             ad_id = str(ad.get("ad_id"))
             if not ad_id or ad_id in seen:
                 continue
-
             if first:
                 seen.add(ad_id)
                 continue
-
             if checked >= 12 or not models:
                 break
-
             title = ad.get("subject", "Без названия")
             if any(w in title.lower() for w in STOP_WORDS):
                 seen.add(ad_id)
                 continue
-
-            price = get_price(ad)
-            city = get_city(ad)
+            p_byn = ad.get("price_byn", "0")
+            price = f"{int(p_byn)/100:.2f} BYN" if p_byn and p_byn != "0" and p_byn.isdigit() else "Договорная"
+            city = next((p["vl"] if isinstance(p.get("vl"), list) and p["vl"] else p.get("vl") for p in ad.get("ad_parameters", []) if p.get("p") in ("area", "region") and p.get("vl")), "РБ")
             link = ad.get("ad_link", f"https://kufar.by{ad_id}")
-            description = fetch_ad_description(ad_id)
-
-            images = ad.get("images") or []
-            photo_urls = []
-            for img in images[:3]:
-                if isinstance(img, dict) and "path" in img:
-                    photo_urls.append(IMG_BASE + img["path"])
-
-            ad_text = (
-                f"{PROMPT}\n\n"
-                f"Заголовок: {title}\n"
-                f"Цена: {price}\n"
-                f"Город: {city}\n"
-                f"Описание продавца: {description if description else 'Нет описания'}"
-            )
-            contents = [ad_text]
-
-            for p_url in photo_urls:
+            desc = get_desc(ad_id)
+            photos = [IMG_BASE + i["path"] for i in (ad.get("images") or [])[:3] if isinstance(i, dict) and "path" in i]
+            contents = [f"{PROMPT}\n\nЗаголовок: {title}\nЦена: {price}\nГород: {city}\nОписание: {desc or 'Нет'}"]
+            for pu in photos:
                 try:
-                    img_data = requests.get(p_url, timeout=8).content
-                    contents.append(
+                    contents.append(types.Part.from_bytes(data=requests.get(pu, timeout=8).content, mime_type="image/jpeg"))
+                except Exception:
+                    pass
+            ans = ask_ai(contents, models)
+            if ans:
+                seen.add(ad_id)
+                checked += 1
+                print(f"Ad {ad_id} ({title[:22]}) -> {ans[:30]}", flush=True)
+                if "МУСОР" not in ans.upper() and "ЦЕННАЯ НАХОДКА" in ans.upper():
+                    send_tg(f"{ans}\n📍 Город: {city}\n🔗 Ссылка: {link}", photo=photos if photos else None)
+            time.sleep(2)
+
+    with open("seen_ads.json", "w", encoding="utf-8") as f:
+        json.dump(list(seen)[-3000:], f, ensure_ascii=False)
+
+if __name__ == "__main__":
+    main()
