@@ -354,6 +354,7 @@ def escape_html(text: str) -> str:
 
 
 def send_telegram_alert(item: Dict[str, Any], ai_data: Dict[str, Any]) -> None:
+    clean_token = TELEGRAM_TOKEN.removeprefix("bot").strip()
     price_label = f"{item['price_byn']} BYN" if item["price_byn"] > 0 else "Договорная"
     title_clean = escape_html(ai_data.get("title_clean", item["title"]))
     category = escape_html(ai_data.get("category", "Антиквариат"))
@@ -375,7 +376,7 @@ def send_telegram_alert(item: Dict[str, Any], ai_data: Dict[str, Any]) -> None:
     )
 
     if item["photo"]:
-        photo_endpoint = f"https://telegram.org{TELEGRAM_TOKEN}/sendPhoto"
+        photo_endpoint = f"https://telegram.org{clean_token}/sendPhoto"
         payload = {
             "chat_id": TELEGRAM_CHAT_ID,
             "photo": item["photo"],
@@ -392,7 +393,7 @@ def send_telegram_alert(item: Dict[str, Any], ai_data: Dict[str, Any]) -> None:
         except Exception as e:
             logger.warning(f"Ошибка отправки фото в Telegram: {e}")
 
-    msg_endpoint = f"https://telegram.org{TELEGRAM_TOKEN}/sendMessage"
+    msg_endpoint = f"https://telegram.org{clean_token}/sendMessage"
     msg_payload = {
         "chat_id": TELEGRAM_CHAT_ID,
         "text": caption,
