@@ -335,3 +335,55 @@ def main():
 
 if __name__ == "__main__":
     main()
+        return 0
+    sent = 0
+    for tq in THREADS_QUERIES:
+        if not models:
+            break
+        raw = ask_ai(f"{PROMPT_THREADS}\n\nЗапрос: {tq}", models, use_search=True) or ""
+        m = re.search(r"\[[\s\S]*\]", re.sub(r"```(?:json)?\s*|\s*```", "", raw).strip())
+        if not m:
+            continue
+        try:
+            items = json.loads(m.group(0))
+        except Exception:
+            continue
+        for it in items if isinstance(items, list) else []:
+            if not isinstance(it, dict):
+                continue
+            url, summ = (it.get("url") or "").strip(), (it.get("summary") or "").strip()
+            if (not url and not summ) or has_free_bad(f"{summ} {it.get('intent') or ''}"):
+                continue
+            key = "threads:" + (url or summ[:120])
+            if key in seen:
+                continue
+            seen.add(key)
+            if cold:
+                continue
+            send_tg(
+                f"🧵 THREADS ({(it.get('intent') or 'пост').strip()})\n"
+                f"👤 Автор: {(it.get('author') or 'Threads').strip()}\n"
+                f"📍 Локация: {(it.get('city') or 'Минск / Минская обл.').strip()}\n"
+                f"📝 Суть: {summ}\n"
+                f"🔗 Ссылка: {url or 'не указана'}"
+            )
+            sent += 1
+            time.sleep(1.5)
+    return sent
+
+
+def main():
+    seen_list = [str(x) for x in json.load(open(SEEN_FILE, encoding="utf-8"))] if os.path.exists(SEEN_FILE) else []
+    seen = set(seen_list)
+    cold = len(seen) < 50
+    models = get_models()
+    checked, kufar_sent = scan_kufar(seen, models, cold)
+    threads_sent = scan_threads(seen, models, cold)
+    merged = list(dict.fromkeys(seen_list + list(seen)))[-SEEN_LIMIT:]
+    with open(SEEN_FILE, "w", encoding="utf-8") as f:
+        json.dump(merged, f, ensure_ascii=False, indent=2)
+    print(f"Done. cold_start={cold}, checked={checked}, kufar_sent={kufar_sent}, threads_sent={threads_sent}, seen_total={len(merged)}", flush=True)
+
+
+if __name__ == "__main__":
+    main()
